@@ -5,6 +5,9 @@ Läser portfolj/data/universe.json och skriver portfolj/data/market.json.
 Körs av GitHub Actions (se .github/workflows/market-data.yml) men går
 också att köra lokalt:  python3 scripts/fetch_market_data.py
 
+Datakälla: EODHD om miljövariabeln EODHD_API_KEY är satt, annars Yahoo
+Finance (som spärrar anrop från GitHub Actions men brukar fungera lokalt).
+
 Endast standardbiblioteket används. Om en symbol inte går att hämta
 behålls tidigare data för den från befintlig market.json.
 """
@@ -14,6 +17,7 @@ import datetime as dt
 import email.utils
 import http.cookiejar
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -106,6 +110,12 @@ def fetch_chart(symbol: str) -> dict | None:
     return None
 
 
+def rnd(x: float) -> float:
+    ax = abs(x)
+    digits = 2 if ax >= 100 else 3 if ax >= 1 else 5
+    return round(x, digits)
+
+
 def parse_chart(result: dict) -> dict | None:
     meta = result.get("meta", {})
     ts = result.get("timestamp") or []
@@ -129,11 +139,6 @@ def parse_chart(result: dict) -> dict | None:
     rows = [dedup[k] for k in sorted(dedup)]
     if len(rows) < 30:
         return None
-
-    def rnd(x: float) -> float:
-        ax = abs(x)
-        digits = 2 if ax >= 100 else 3 if ax >= 1 else 5
-        return round(x, digits)
 
     return {
         "currency": meta.get("currency"),
@@ -174,6 +179,82 @@ def fetch_news(symbol: str) -> list[dict]:
     return items
 
 
+# ---------- EODHD (eodhd.com) ----------
+# Används när miljövariabeln EODHD_API_KEY är satt (GitHub-hemlighet i Actions).
+EODHD_KEY = os.environ.get("EODHD_API_KEY", "").strip()
+
+
+def eodhd_symbol(entry: dict) -> str:
+    """Yahoo-symbol → EODHD-symbol. Kan överstyras med fältet "eodhd" i universe.json."""
+    if entry.get("eodhd"):
+        return entry["eodhd"]
+    sym = entry["symbol"]
+    if sym.endswith("=X"):
+        return sym[:-2] + ".FOREX"
+    if "." in sym:
+        return sym  # t.ex. VOLV-B.ST, ASML.AS, NOVO-B.CO har samma börskod
+    return sym + ".US"
+
+
+def eodhd_get(path: str, params: dict) -> object:
+    q = urllib.parse.urlencode({**params, "api_token": EODHD_KEY, "fmt": "json"})
+    req = urllib.request.Request(f"https://eodhd.com/api/{path}?{q}", headers={"User-Agent": "portfolj-fetch/1.0"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read())
+
+
+def fetch_chart_eodhd(entry: dict) -> dict | None:
+    code = eodhd_symbol(entry)
+    start = (dt.date.today() - dt.timedelta(days=740)).isoformat()
+    err: Exception | None = None
+    for attempt in range(3):
+        try:
+            rows = eodhd_get(f"eod/{urllib.parse.quote(code)}", {"from": start, "period": "d"})
+            break
+        except urllib.error.HTTPError as exc:
+            err = exc
+            if exc.code in (401, 402, 403, 404):
+                rows = None
+                break
+            time.sleep(3 * (attempt + 1))
+        except Exception as exc:  # noqa: BLE001
+            err = exc
+            time.sleep(3 * (attempt + 1))
+    else:
+        rows = None
+    if not isinstance(rows, list) or len(rows) < 30:
+        print(f"  ! {entry['symbol']} ({code}): kunde inte hämtas ({err or 'för lite data'})", file=sys.stderr)
+        return None
+    rows = [r for r in rows if r.get("close") is not None]
+    # Justera för split/utdelning med adjusted_close så att indikatorerna blir rätt
+    out = {"t": [], "o": [], "h": [], "l": [], "c": [], "v": []}
+    for r in rows:
+        c = float(r["close"])
+        f = float(r.get("adjusted_close") or c) / c if c else 1.0
+        o = float(r.get("open") or c)
+        out["t"].append(r["date"][:10])
+        out["o"].append(rnd(o * f))
+        out["h"].append(rnd(float(r.get("high") or max(o, c)) * f))
+        out["l"].append(rnd(float(r.get("low") or min(o, c)) * f))
+        out["c"].append(rnd(c * f))
+        out["v"].append(int(r.get("volume") or 0))
+    return {"currency": None, "exchange": code.rsplit(".", 1)[-1], "longName": None, **out}
+
+
+def fetch_news_eodhd(entry: dict) -> list[dict]:
+    try:
+        items = eodhd_get("news", {"s": eodhd_symbol(entry), "limit": NEWS_PER_SYMBOL, "offset": 0})
+    except Exception as exc:  # noqa: BLE001
+        print(f"  ! nyheter {entry['symbol']}: {exc}", file=sys.stderr)
+        return []
+    out = []
+    for n in items if isinstance(items, list) else []:
+        title, link = (n.get("title") or "").strip(), (n.get("link") or "").strip()
+        if title and link.startswith("http"):
+            out.append({"title": title, "link": link, "date": n.get("date")})
+    return out[:NEWS_PER_SYMBOL]
+
+
 def main() -> int:
     universe = json.loads(UNIVERSE.read_text(encoding="utf-8"))
     previous = {}
@@ -191,17 +272,20 @@ def main() -> int:
     for s in universe["stocks"]:
         entries.append({**s, "type": "stock"})
 
-    SESSION.login()
+    use_eodhd = bool(EODHD_KEY)
+    print(f"Datakälla: {'EODHD' if use_eodhd else 'Yahoo Finance'}")
+    if not use_eodhd:
+        SESSION.login()
     symbols = {}
     ok = 0
     failed_in_row = 0
     for e in entries:
         if ok == 0 and failed_in_row >= 4:
-            print("De första symbolerna misslyckades – Yahoo spärrar troligen anropen. Avbryter.", file=sys.stderr)
+            print("De första symbolerna misslyckades – källan spärrar anropen eller nyckeln är ogiltig. Avbryter.", file=sys.stderr)
             break
         sym = e["symbol"]
         print(f"Hämtar {sym} …")
-        data = fetch_chart(sym)
+        data = fetch_chart_eodhd(e) if use_eodhd else fetch_chart(sym)
         failed_in_row = 0 if data else failed_in_row + 1
         if data is None and sym in previous:
             data = {k: previous[sym].get(k) for k in ("currency", "exchange", "longName", "t", "o", "h", "l", "c", "v")}
@@ -214,14 +298,14 @@ def main() -> int:
             "longName": data.get("longName"),
             "type": e["type"],
             "sector": e.get("sector"),
-            "currency": data.get("currency") or e.get("currency") or "SEK",
+            "currency": "SEK" if e["type"] == "fx" else data.get("currency") or e.get("currency") or "SEK",
             "exchange": data.get("exchange"),
             **{k: data[k] for k in ("t", "o", "h", "l", "c", "v")},
         }
         if data.get("stale"):
             rec["stale"] = True
         if e["type"] == "stock":
-            news = fetch_news(sym)
+            news = fetch_news_eodhd(e) if use_eodhd else fetch_news(sym)
             rec["news"] = news or previous.get(sym, {}).get("news", [])
         symbols[sym] = rec
         time.sleep(0.4)
@@ -232,7 +316,7 @@ def main() -> int:
 
     out = {
         "generated": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat(),
-        "source": "Yahoo Finance (dagsdata, fördröjd)",
+        "source": "EODHD (dagsdata)" if use_eodhd else "Yahoo Finance (dagsdata, fördröjd)",
         "benchmark": b["symbol"],
         "symbols": symbols,
     }

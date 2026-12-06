@@ -25,6 +25,8 @@ jobs:
           python-version: "3.12"
 
       - name: Hämta kurser och nyheter
+        env:
+          EODHD_API_KEY: ${{ secrets.EODHD_API_KEY }}
         run: python3 scripts/fetch_market_data.py
 
       - name: Spara om något ändrats

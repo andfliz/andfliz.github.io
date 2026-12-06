@@ -580,7 +580,7 @@ function viewNews(root) {
   root.innerHTML = `<div class="card"><div class="card-head"><h2>Nyheter</h2>
       <select id="news-f"><option value="held" ${f === "held" ? "selected" : ""}>Mina innehav</option><option value="all" ${f === "all" ? "selected" : ""}>Hela bevakningslistan</option>${market.stocks.map((s) => `<option value="${esc(s.symbol)}" ${f === s.symbol ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></div>
     ${uniq.length ? newsList(uniq.slice(0, 120)) : `<div class="empty">${market.demo ? "Nyheter hämtas tillsammans med riktiga kurser av GitHub Action – se Inställningar." : "Inga nyheter för urvalet."}</div>`}
-    <p class="note">Rubriker från Yahoo Finance RSS, uppdateras vid varje datahämtning.</p></div>`;
+    <p class="note">Rubriker från datakällan (EODHD eller Yahoo Finance), uppdateras vid varje datahämtning.</p></div>`;
   $("#news-f").onchange = (e) => { ui.newsFilter = e.target.value; show("news", { scroll: false }); };
 }
 
@@ -617,7 +617,7 @@ function viewSettings(root) {
         </div>
         <p class="note">Kurser och nyheter hämtas av GitHub Action-flödet <b>Uppdatera marknadsdata</b> (<code>.github/workflows/market-data.yml</code>) varje vardag efter börsens stängning och sparas i <code>portfolj/data/market.json</code>.
         Kör flödet manuellt under fliken <i>Actions</i> i GitHub-repot ${repo ? `(<a href="${repo}/actions" target="_blank" rel="noopener">öppna</a>)` : ""} för att hämta data direkt.
-        Lägg till eller ta bort aktier i <code>portfolj/data/universe.json</code> (Yahoo-symboler, t.ex. <code>VOLV-B.ST</code>).</p>
+        Datakällan är EODHD när hemligheten <code>EODHD_API_KEY</code> finns i repot, annars Yahoo Finance (som spärrar GitHub Actions). Lägg till eller ta bort aktier i <code>portfolj/data/universe.json</code> (Yahoo-symboler, t.ex. <code>VOLV-B.ST</code>; avvikande EODHD-kod anges i fältet <code>eodhd</code>).</p>
       </div>
       <div class="card" style="margin-top:14px"><h2>Portfölj</h2>
         <div class="kv"><div>Startkapital</div><div>${kr(state.startCapital)}</div><div>Transaktioner</div><div>${state.transactions.length}</div></div>

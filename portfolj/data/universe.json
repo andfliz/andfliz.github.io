@@ -2,7 +2,8 @@
   "benchmark": {
     "symbol": "^OMX",
     "name": "OMX Stockholm 30",
-    "currency": "SEK"
+    "currency": "SEK",
+    "eodhd": "OMXS30.INDX"
   },
   "fx": [
     {

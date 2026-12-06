@@ -19,15 +19,22 @@ med teknisk analys, förvaltningsförslag och trendbevakning.
 
 ## Data
 
-`scripts/fetch_market_data.py` hämtar 2 års dagsdata och nyheter från Yahoo Finance och
-skriver `portfolj/data/market.json`. GitHub Action-flödet `.github/workflows/market-data.yml`
+`scripts/fetch_market_data.py` hämtar 2 års dagsdata och nyheter och skriver
+`portfolj/data/market.json`. GitHub Action-flödet `.github/workflows/market-data.yml`
 kör skriptet varje vardag efter börsens stängning (och kan startas manuellt under *Actions*).
-Schemalagda flöden körs bara från repots standardgren.
+
+**Datakälla:** Yahoo Finance spärrar anrop från GitHub Actions (HTTP 429), därför används
+[EODHD](https://eodhd.com) när repot har hemligheten `EODHD_API_KEY`
+(*Settings → Secrets and variables → Actions → New repository secret*).
+En körning kostar ungefär 190 API-anrop (1 per kursserie, 5 per nyhetsuppslag), vilket kräver ett
+betalt EODHD-abonnemang som täcker EOD-data och nyheter – gratisnivån räcker inte.
+Utan nyckel används Yahoo, vilket brukar fungera om skriptet körs på en egen dator.
 
 Tills `market.json` finns visar appen **simulerade demokurser** (markerat med DEMO).
 
 Bevakningslistan ändras i `portfolj/data/universe.json` (Yahoo-symboler, t.ex. `VOLV-B.ST`, `AAPL`).
-Valutor som används av aktierna måste finnas under `fx` (t.ex. `USDSEK=X`).
+EODHD-koden härleds automatiskt (`AAPL` → `AAPL.US`, `USDSEK=X` → `USDSEK.FOREX`);
+avvikande koder anges i fältet `eodhd`. Valutor som aktierna använder måste finnas under `fx`.
 
 ## Strategin i korthet
 
