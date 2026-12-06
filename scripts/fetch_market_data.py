@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import datetime as dt
 import email.utils
+import http.cookiejar
 import json
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -31,24 +33,75 @@ RANGE = "2y"
 NEWS_PER_SYMBOL = 6
 
 
+class YahooSession:
+    """Yahoo kräver en sessionscookie och en crumb-token; utan dem svarar
+    API:et ofta 429 Too Many Requests."""
+
+    def __init__(self) -> None:
+        self.jar = http.cookiejar.CookieJar()
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+        self.crumb: str | None = None
+
+    def get(self, url: str, timeout: int = 20) -> bytes:
+        req = urllib.request.Request(url, headers={
+            "User-Agent": UA,
+            "Accept": "application/json,text/html,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+        })
+        with self.opener.open(req, timeout=timeout) as resp:
+            return resp.read()
+
+    def login(self) -> None:
+        self.jar.clear()
+        self.crumb = None
+        for url in ("https://fc.yahoo.com/", "https://finance.yahoo.com/"):
+            try:
+                self.get(url, timeout=15)
+            except urllib.error.HTTPError:
+                pass  # fc.yahoo.com svarar 404 men sätter cookien
+            except Exception as exc:  # noqa: BLE001
+                print(f"  (cookie {url}: {exc})", file=sys.stderr)
+            if len(self.jar):
+                break
+        for host in CHART_HOSTS:
+            try:
+                crumb = self.get(f"https://{host}/v1/test/getcrumb", timeout=15).decode().strip()
+                if crumb and "<" not in crumb and len(crumb) < 40:
+                    self.crumb = crumb
+                    break
+            except Exception as exc:  # noqa: BLE001
+                print(f"  (crumb {host}: {exc})", file=sys.stderr)
+        print(f"Yahoo-session: {len(self.jar)} cookies, crumb {'OK' if self.crumb else 'saknas'}")
+
+
+SESSION = YahooSession()
+
+
 def http_get(url: str, timeout: int = 20) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+    return SESSION.get(url, timeout)
 
 
 def fetch_chart(symbol: str) -> dict | None:
     q = urllib.parse.quote(symbol)
+    err: Exception | None = None
     for attempt in range(3):
         for host in CHART_HOSTS:
             url = f"https://{host}/v8/finance/chart/{q}?range={RANGE}&interval=1d&includeAdjustedClose=true"
+            if SESSION.crumb:
+                url += "&crumb=" + urllib.parse.quote(SESSION.crumb)
             try:
                 payload = json.loads(http_get(url))
                 result = payload["chart"]["result"][0]
                 return parse_chart(result)
+            except urllib.error.HTTPError as exc:
+                err = exc
+                if exc.code == 404:
+                    break
+                if exc.code in (401, 429) and attempt == 0:
+                    SESSION.login()
             except Exception as exc:  # noqa: BLE001
                 err = exc
-        time.sleep(1.5 * (attempt + 1))
+        time.sleep(3 * (attempt + 1))
     print(f"  ! {symbol}: kunde inte hämtas ({err})", file=sys.stderr)
     return None
 
@@ -138,12 +191,18 @@ def main() -> int:
     for s in universe["stocks"]:
         entries.append({**s, "type": "stock"})
 
+    SESSION.login()
     symbols = {}
     ok = 0
+    failed_in_row = 0
     for e in entries:
+        if ok == 0 and failed_in_row >= 4:
+            print("De första symbolerna misslyckades – Yahoo spärrar troligen anropen. Avbryter.", file=sys.stderr)
+            break
         sym = e["symbol"]
         print(f"Hämtar {sym} …")
         data = fetch_chart(sym)
+        failed_in_row = 0 if data else failed_in_row + 1
         if data is None and sym in previous:
             data = {k: previous[sym].get(k) for k in ("currency", "exchange", "longName", "t", "o", "h", "l", "c", "v")}
             data["stale"] = True
