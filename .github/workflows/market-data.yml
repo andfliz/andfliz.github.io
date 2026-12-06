@@ -1,0 +1,40 @@
+name: Uppdatera marknadsdata
+
+on:
+  schedule:
+    # Vardagar efter Stockholmsbörsens stängning (17:30 CET) och en gång efter USA-stängning
+    - cron: "47 16 * * 1-5"
+    - cron: "23 21 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: market-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Hämta kurser och nyheter
+        run: python3 scripts/fetch_market_data.py
+
+      - name: Spara om något ändrats
+        run: |
+          if git diff --quiet -- portfolj/data/market.json && git ls-files --error-unmatch portfolj/data/market.json >/dev/null 2>&1; then
+            echo "Inga förändringar."
+            exit 0
+          fi
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add portfolj/data/market.json
+          git commit -m "Marknadsdata $(date -u +'%Y-%m-%d %H:%M') UTC"
+          git push
