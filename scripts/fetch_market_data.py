@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Hämtar kurshistorik och nyheter för portföljappen.
+
+Läser portfolj/data/universe.json och skriver portfolj/data/market.json.
+Körs av GitHub Actions (se .github/workflows/market-data.yml) men går
+också att köra lokalt:  python3 scripts/fetch_market_data.py
+
+Endast standardbiblioteket används. Om en symbol inte går att hämta
+behålls tidigare data för den från befintlig market.json.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import email.utils
+import json
+import sys
+import time
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT / "portfolj" / "data"
+UNIVERSE = DATA_DIR / "universe.json"
+OUTPUT = DATA_DIR / "market.json"
+
+UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+CHART_HOSTS = ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]
+RANGE = "2y"
+NEWS_PER_SYMBOL = 6
+
+
+def http_get(url: str, timeout: int = 20) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def fetch_chart(symbol: str) -> dict | None:
+    q = urllib.parse.quote(symbol)
+    for attempt in range(3):
+        for host in CHART_HOSTS:
+            url = f"https://{host}/v8/finance/chart/{q}?range={RANGE}&interval=1d&includeAdjustedClose=true"
+            try:
+                payload = json.loads(http_get(url))
+                result = payload["chart"]["result"][0]
+                return parse_chart(result)
+            except Exception as exc:  # noqa: BLE001
+                err = exc
+        time.sleep(1.5 * (attempt + 1))
+    print(f"  ! {symbol}: kunde inte hämtas ({err})", file=sys.stderr)
+    return None
+
+
+def parse_chart(result: dict) -> dict | None:
+    meta = result.get("meta", {})
+    ts = result.get("timestamp") or []
+    quote = (result.get("indicators", {}).get("quote") or [{}])[0]
+    gmtoffset = meta.get("gmtoffset", 0)
+    rows = []
+    for i, t in enumerate(ts):
+        c = quote.get("close", [None])[i]
+        if c is None:
+            continue
+        o = quote.get("open", [None])[i] or c
+        h = quote.get("high", [None])[i] or max(o, c)
+        l = quote.get("low", [None])[i] or min(o, c)
+        v = quote.get("volume", [None])[i] or 0
+        day = dt.datetime.fromtimestamp(t + gmtoffset, dt.timezone.utc).strftime("%Y-%m-%d")
+        rows.append((day, o, h, l, c, v))
+    # Ta bort dubbletter (Yahoo levererar ibland dagens rad två gånger)
+    dedup: dict[str, tuple] = {}
+    for r in rows:
+        dedup[r[0]] = r
+    rows = [dedup[k] for k in sorted(dedup)]
+    if len(rows) < 30:
+        return None
+
+    def rnd(x: float) -> float:
+        ax = abs(x)
+        digits = 2 if ax >= 100 else 3 if ax >= 1 else 5
+        return round(x, digits)
+
+    return {
+        "currency": meta.get("currency"),
+        "exchange": meta.get("exchangeName"),
+        "longName": meta.get("longName") or meta.get("shortName"),
+        "t": [r[0] for r in rows],
+        "o": [rnd(r[1]) for r in rows],
+        "h": [rnd(r[2]) for r in rows],
+        "l": [rnd(r[3]) for r in rows],
+        "c": [rnd(r[4]) for r in rows],
+        "v": [int(r[5]) for r in rows],
+    }
+
+
+def fetch_news(symbol: str) -> list[dict]:
+    q = urllib.parse.quote(symbol)
+    url = f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={q}&region=US&lang=en-US"
+    try:
+        root = ET.fromstring(http_get(url, timeout=15))
+    except Exception as exc:  # noqa: BLE001
+        print(f"  ! nyheter {symbol}: {exc}", file=sys.stderr)
+        return []
+    items = []
+    for item in root.iter("item"):
+        title = (item.findtext("title") or "").strip()
+        link = (item.findtext("link") or "").strip()
+        pub = item.findtext("pubDate")
+        date = None
+        if pub:
+            try:
+                date = email.utils.parsedate_to_datetime(pub).astimezone(dt.timezone.utc).isoformat()
+            except Exception:  # noqa: BLE001
+                date = None
+        if title and link.startswith("http"):
+            items.append({"title": title, "link": link, "date": date})
+        if len(items) >= NEWS_PER_SYMBOL:
+            break
+    return items
+
+
+def main() -> int:
+    universe = json.loads(UNIVERSE.read_text(encoding="utf-8"))
+    previous = {}
+    if OUTPUT.exists():
+        try:
+            previous = json.loads(OUTPUT.read_text(encoding="utf-8")).get("symbols", {})
+        except Exception:  # noqa: BLE001
+            previous = {}
+
+    entries = []
+    b = universe["benchmark"]
+    entries.append({**b, "type": "index"})
+    for f in universe.get("fx", []):
+        entries.append({**f, "type": "fx", "name": f["symbol"]})
+    for s in universe["stocks"]:
+        entries.append({**s, "type": "stock"})
+
+    symbols = {}
+    ok = 0
+    for e in entries:
+        sym = e["symbol"]
+        print(f"Hämtar {sym} …")
+        data = fetch_chart(sym)
+        if data is None and sym in previous:
+            data = {k: previous[sym].get(k) for k in ("currency", "exchange", "longName", "t", "o", "h", "l", "c", "v")}
+            data["stale"] = True
+        if data is None:
+            continue
+        ok += 0 if data.get("stale") else 1
+        rec = {
+            "name": e.get("name") or data.get("longName") or sym,
+            "longName": data.get("longName"),
+            "type": e["type"],
+            "sector": e.get("sector"),
+            "currency": data.get("currency") or e.get("currency") or "SEK",
+            "exchange": data.get("exchange"),
+            **{k: data[k] for k in ("t", "o", "h", "l", "c", "v")},
+        }
+        if data.get("stale"):
+            rec["stale"] = True
+        if e["type"] == "stock":
+            news = fetch_news(sym)
+            rec["news"] = news or previous.get(sym, {}).get("news", [])
+        symbols[sym] = rec
+        time.sleep(0.4)
+
+    if ok == 0:
+        print("Ingen symbol kunde hämtas – market.json lämnas orörd.", file=sys.stderr)
+        return 1
+
+    out = {
+        "generated": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat(),
+        "source": "Yahoo Finance (dagsdata, fördröjd)",
+        "benchmark": b["symbol"],
+        "symbols": symbols,
+    }
+    OUTPUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"Klart: {ok}/{len(entries)} symboler uppdaterade → {OUTPUT.relative_to(ROOT)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

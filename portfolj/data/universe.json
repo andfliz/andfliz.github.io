@@ -1,0 +1,209 @@
+{
+  "benchmark": {
+    "symbol": "^OMX",
+    "name": "OMX Stockholm 30",
+    "currency": "SEK"
+  },
+  "fx": [
+    {
+      "symbol": "USDSEK=X",
+      "currency": "USD"
+    },
+    {
+      "symbol": "EURSEK=X",
+      "currency": "EUR"
+    },
+    {
+      "symbol": "DKKSEK=X",
+      "currency": "DKK"
+    }
+  ],
+  "stocks": [
+    {
+      "symbol": "ABB.ST",
+      "name": "ABB",
+      "sector": "Industri",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "ADDT-B.ST",
+      "name": "Addtech B",
+      "sector": "Industri",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "ALFA.ST",
+      "name": "Alfa Laval",
+      "sector": "Industri",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "ASSA-B.ST",
+      "name": "Assa Abloy B",
+      "sector": "Industri",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "ATCO-A.ST",
+      "name": "Atlas Copco A",
+      "sector": "Industri",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "AZN.ST",
+      "name": "AstraZeneca",
+      "sector": "Hälsovård",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "BOL.ST",
+      "name": "Boliden",
+      "sector": "Råvaror",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "EPI-A.ST",
+      "name": "Epiroc A",
+      "sector": "Industri",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "EQT.ST",
+      "name": "EQT",
+      "sector": "Finans",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "ERIC-B.ST",
+      "name": "Ericsson B",
+      "sector": "Teknik",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "ESSITY-B.ST",
+      "name": "Essity B",
+      "sector": "Dagligvaror",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "EVO.ST",
+      "name": "Evolution",
+      "sector": "Sällanköp",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "HEXA-B.ST",
+      "name": "Hexagon B",
+      "sector": "Teknik",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "HM-B.ST",
+      "name": "H&M B",
+      "sector": "Sällanköp",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "INVE-B.ST",
+      "name": "Investor B",
+      "sector": "Finans",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "NDA-SE.ST",
+      "name": "Nordea",
+      "sector": "Finans",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "SAAB-B.ST",
+      "name": "Saab B",
+      "sector": "Industri",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "SAND.ST",
+      "name": "Sandvik",
+      "sector": "Industri",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "SEB-A.ST",
+      "name": "SEB A",
+      "sector": "Finans",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "SHB-A.ST",
+      "name": "Handelsbanken A",
+      "sector": "Finans",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "SKF-B.ST",
+      "name": "SKF B",
+      "sector": "Industri",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "SWED-A.ST",
+      "name": "Swedbank A",
+      "sector": "Finans",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "TELIA.ST",
+      "name": "Telia",
+      "sector": "Telekom",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "VOLV-B.ST",
+      "name": "Volvo B",
+      "sector": "Industri",
+      "currency": "SEK"
+    },
+    {
+      "symbol": "AAPL",
+      "name": "Apple",
+      "sector": "Teknik",
+      "currency": "USD"
+    },
+    {
+      "symbol": "MSFT",
+      "name": "Microsoft",
+      "sector": "Teknik",
+      "currency": "USD"
+    },
+    {
+      "symbol": "NVDA",
+      "name": "NVIDIA",
+      "sector": "Teknik",
+      "currency": "USD"
+    },
+    {
+      "symbol": "GOOGL",
+      "name": "Alphabet A",
+      "sector": "Kommunikation",
+      "currency": "USD"
+    },
+    {
+      "symbol": "AMZN",
+      "name": "Amazon",
+      "sector": "Sällanköp",
+      "currency": "USD"
+    },
+    {
+      "symbol": "ASML.AS",
+      "name": "ASML",
+      "sector": "Teknik",
+      "currency": "EUR"
+    },
+    {
+      "symbol": "NOVO-B.CO",
+      "name": "Novo Nordisk B",
+      "sector": "Hälsovård",
+      "currency": "DKK"
+    }
+  ]
+}
